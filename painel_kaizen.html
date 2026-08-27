@@ -601,8 +601,7 @@ function updateCharts(){
   const notStarted = activeRecords.filter(r => statusOf(r) === 'Nao iniciado').length;
   const approvalRate = pct(approved, total);
   const kaizenNums = kaizens.map(r => Number(r.n_kaizen)).filter(Boolean).sort((a,b)=>a-b);
-  const years = activeRecords.map(r => parseDate(r.data)?.getFullYear()).filter(Boolean);
-  const year = years.length ? Math.max(...years) : 2026;
+  const year = 2026;
 
   els.yearBadge.textContent = 'ANO ' + year;
   setText('kpiTotal', total);
