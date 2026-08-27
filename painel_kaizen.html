@@ -540,6 +540,12 @@ function normalizeRecord(row, idx=0){
   const dateValue = pick(row, ['data','data abertura','abertura','dt abertura']);
   const dt = parseDate(dateValue);
   const status = normalizeStatus(statusRaw, approved, rejected, nKaizen);
+  const values = Object.values(row || {});
+  const justification = Object.prototype.hasOwnProperty.call(row || {}, '__justificativaZ')
+    ? clean(row.__justificativaZ)
+    : values.length > 25
+    ? clean(values[25])
+    : clean(pick(row, ['justificativa','motivo','motivo reprovacao','motivo reprova??o','observacao','observa??o']));
   return {
     n: Number(pick(row, ['n','numero','n?','id'])) || idx + 1,
     data: formatDate(dateValue),
@@ -559,7 +565,7 @@ function normalizeRecord(row, idx=0){
     cm2: truthy(pick(row, ['cm2','cm 2'])),
     cm3: truthy(pick(row, ['cm3','cm 3'])),
     status,
-    justificativa: clean(pick(row, ['justificativa','motivo','motivo reprovacao','motivo reprova??o','observacao','observa??o']))
+    justificativa: justification
   };
 }
 function escapeHtml(value){
@@ -824,7 +830,13 @@ function readFile(file){
     const workbook = XLSX.read(reader.result, {type:'array', cellDates:true});
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(sheet, {header:1, defval:'', raw:false});
-    handleRows(rowsToObjects(rows), file.name);
+    const headerRowIndex = rows.findIndex(row => row.some(cell => norm(cell).includes('nsugestao')));
+    const dataRows = rowsToObjects(rows);
+    dataRows.forEach((row, index) => {
+      const sheetRow = headerRowIndex >= 0 ? headerRowIndex + 3 + index : 0;
+      row.__justificativaZ = sheetRow ? (sheet['Z' + sheetRow]?.v ?? '') : '';
+    });
+    handleRows(dataRows, file.name);
   };
   reader.readAsArrayBuffer(file);
 }
