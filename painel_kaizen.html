@@ -242,7 +242,7 @@
           </svg>
         </div>
         <div>
-          <div class="eyebrow">ESTRUTURADO PARA MELHORIA / FOCO EM DADOS</div>
+          <div class="eyebrow">MS TECH · SGQ / MELHORIA CONTÍNUA</div>
           <h1>Painel Kaizen &amp; Six Sigma — CM2</h1>
           <div class="subtitle">Controle de abertura, aprovação e execução de sugestões de melhoria</div>
         </div>
@@ -451,13 +451,54 @@ function falsey(value){
   const v = norm(value);
   return value === false || ['nao','n','no','false','0','reprovado','reprovada'].includes(v);
 }
+function rowValue(row, matcher){
+  return Object.values(row || {}).find(value => matcher(norm(value))) || '';
+}
+function rowStatus(row){
+  const values = Object.values(row || {}).map(norm);
+  if (values.includes('f')) return 'Finalizado';
+  if (values.includes('e') || values.includes('p') || values.includes('a')) return 'Em andamento';
+  if (values.some(value => value.includes('finalizado') || value.includes('concluido'))) return 'Finalizado';
+  if (values.some(value => value.includes('emandamento') || value.includes('execucao') || value.includes('parado'))) return 'Em andamento';
+  if (values.some(value => value.includes('naoiniciado') || value.includes('aguardando') || value.includes('aguarda'))) return 'Nao iniciado';
+  return '';
+}
+function decisionFields(row){
+  const values = Object.values(row || {});
+  const keys = Object.keys(row || {});
+  const headerAt = index => norm(keys[index] || '');
+  const valueAt = index => values[index] == null ? '' : values[index];
+  const explicitApproved = pick(row, ['aprovado','aprovada','aprovacao','aprov']);
+  const explicitRejected = pick(row, ['reprovado','reprovada','reprovacao','reprov']);
+  const statusValue = pick(row, ['status','situacao']);
+  const positional = [
+    {value:valueAt(6), header:headerAt(6)},
+    {value:valueAt(7), header:headerAt(7)}
+  ];
+  const approvedColumn = positional.find(column => column.header.includes('aprov'));
+  const rejectedColumn = positional.find(column => column.header.includes('reprov'));
+  const approvedByValue = positional.find(column => norm(column.value).includes('aprov'));
+  const rejectedByValue = positional.find(column => norm(column.value).includes('reprov'));
+  const approvedAnywhere = rowValue(row, value => value === 'aprovado' || value === 'aprovada');
+  const rejectedAnywhere = rowValue(row, value => value === 'reprovado' || value === 'reprovada');
+  return {
+    approved: explicitApproved || approvedColumn?.value || approvedByValue?.value || approvedAnywhere,
+    rejected: explicitRejected || rejectedColumn?.value || rejectedByValue?.value || rejectedAnywhere,
+    status: statusValue,
+    rowStatus: rowStatus(row),
+    positional
+  };
+}
 function pick(row, names){
   if (!row || typeof row !== 'object') return '';
   const keys = Object.keys(row);
   const wanted = names.map(norm);
   const exact = keys.find(k => wanted.includes(norm(k)));
   if (exact) return row[exact];
-  const partial = keys.find(k => wanted.some(w => norm(k).includes(w) || w.includes(norm(k))));
+  const partial = keys.find(k => {
+    const normalizedKey = norm(k);
+    return normalizedKey.length >= 3 && wanted.some(w => normalizedKey.includes(w) || w.includes(normalizedKey));
+  });
   return partial ? row[partial] : '';
 }
 function parseDate(value){
@@ -488,14 +529,17 @@ function normalizeStatus(raw, approved, rejected, nKaizen){
 function normalizeRecord(row, idx=0){
   const nKaizenRaw = pick(row, ['n_kaizen','n kaizen','numero kaizen','n? kaizen','kaizen']);
   const nSixRaw = pick(row, ['n_six_sigma','n six sigma','numero six sigma','six sigma']);
-  const rejectedRaw = pick(row, ['reprovado','reprovada','reprovacao','reprov']);
-  const approvedRaw = pick(row, ['aprovado','aprovada','aprovacao','aprov']);
-  const rejected = truthy(rejectedRaw) || norm(pick(row, ['status','situacao'])).includes('reprov');
+  const decisions = decisionFields(row);
+  const rejectedRaw = decisions.rejected;
+  const approvedRaw = decisions.approved;
+  const statusRaw = decisions.status || decisions.rowStatus;
+  const rejected = truthy(rejectedRaw) || falsey(rejectedRaw) || norm(rejectedRaw).includes('reprov') || norm(statusRaw).includes('reprov');
   const nKaizen = clean(nKaizenRaw).replace(/^#/, '') || null;
-  const approved = !rejected && (truthy(approvedRaw) || (!!nKaizen && !falsey(approvedRaw)));
+  const approved = !rejected && (truthy(approvedRaw) || norm(statusRaw).includes('aprov'));
+  const kaizenApproved = approved && (nKaizen || rowValue(row, value => value.includes('kaizenaprovado')));
   const dateValue = pick(row, ['data','data abertura','abertura','dt abertura']);
   const dt = parseDate(dateValue);
-  const status = normalizeStatus(pick(row, ['status','situacao','andamento']), approved, rejected, nKaizen);
+  const status = normalizeStatus(statusRaw, approved, rejected, nKaizen);
   return {
     n: Number(pick(row, ['n','numero','n?','id'])) || idx + 1,
     data: formatDate(dateValue),
@@ -505,6 +549,7 @@ function normalizeRecord(row, idx=0){
     aprovado: approved,
     reprovado: rejected,
     n_kaizen: nKaizen,
+    kaizen_aprovado: !!kaizenApproved,
     n_six_sigma: clean(nSixRaw) || null,
     nome_projeto: clean(pick(row, ['nome_projeto','nome projeto','projeto','sugestao','ideia','descricao','descri??o','titulo','t?tulo'])),
     lider_projeto: clean(pick(row, ['lider_projeto','lider projeto','lider','l?der'])) || clean(pick(row, ['responsavel_sugestao','responsavel sugestao','responsavel'])),
@@ -531,7 +576,7 @@ function topEntries(map, limit=6){
   return Object.entries(map).sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
 }
 function rowsForView(){
-  return activeView === 'kaizens' ? activeRecords.filter(r => r.aprovado && r.n_kaizen) : activeRecords;
+  return activeView === 'kaizens' ? activeRecords.filter(r => r.kaizen_aprovado) : activeRecords;
 }
 function statusOf(r){ return r.status || 'Nao iniciado'; }
 function badgeClass(s){
@@ -551,8 +596,8 @@ function updateCharts(){
   const total = activeRecords.length;
   const approved = activeRecords.filter(r => r.aprovado).length;
   const rejected = activeRecords.filter(r => r.reprovado).length;
-  const kaizens = activeRecords.filter(r => r.aprovado && r.n_kaizen);
-  const inProgress = kaizens.filter(r => statusOf(r) === 'Em andamento').length;
+  const kaizens = activeRecords.filter(r => r.kaizen_aprovado);
+  const inProgress = activeRecords.filter(r => statusOf(r) === 'Em andamento').length;
   const notStarted = activeRecords.filter(r => statusOf(r) === 'Nao iniciado').length;
   const approvalRate = pct(approved, total);
   const kaizenNums = kaizens.map(r => Number(r.n_kaizen)).filter(Boolean).sort((a,b)=>a-b);
@@ -714,8 +759,12 @@ function rowsToObjects(rows){
     const score = headerScore(row);
     if (score > bestScore) { bestScore = score; headerIndex = index; }
   });
-  const header = cleanRows[headerIndex].map((h, i) => clean(h) || ('Coluna ' + (i + 1)));
-  return cleanRows.slice(headerIndex + 1)
+  const primaryHeader = cleanRows[headerIndex];
+  const secondaryHeader = cleanRows[headerIndex + 1];
+  const hasSecondaryHeader = secondaryHeader && headerScore(secondaryHeader) >= 2;
+  const header = primaryHeader.map((h, i) => clean(h) || (hasSecondaryHeader ? clean(secondaryHeader[i]) : '') || ('Coluna ' + (i + 1)));
+  const dataStart = headerIndex + (hasSecondaryHeader ? 2 : 1);
+  return cleanRows.slice(dataStart)
     .filter(r => r.some(clean))
     .map(r => Object.fromEntries(header.map((h, i) => [h, r[i] || ''])));
 }
